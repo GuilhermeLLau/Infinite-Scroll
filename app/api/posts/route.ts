@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ posts: [], nextCursor: null });
   }
 
-  const ids = Array.from({ length: end - start + 1 }, (_, i) => start + 1);
+  const ids = Array.from({ length: end - start + 1 }, (_, i) => start + i);
 
   const results = await Promise.all(
     ids.map((id) =>

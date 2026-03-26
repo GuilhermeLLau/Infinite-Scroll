@@ -1,33 +1,50 @@
 "use client";
-
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import type { Post, PostsResponse } from "@/lib/types";
 
 export function useInfiniteScroll() {
   const [posts, setPosts] = useState<Post[]>([]);
   const [cursor, setCursor] = useState<number | null>(0);
   const [loading, setLoading] = useState(false);
-  const [initialLoaded, setInitialLoaded] = useState(false);
-
+  const [error, setError] = useState<Error | null>(null);
+  const loadingRef = useRef(false);
   const observerRef = useRef<IntersectionObserver | null>(null);
 
-  const fetchMore = useCallback(async () => {
-    if (loading || cursor === null) return;
-
+  const fetchMore = useCallback(async (currentCursor: number | null) => {
+    if (loadingRef.current || currentCursor === null) return;
+    loadingRef.current = true;
     setLoading(true);
-    try {
-      const res = await fetch(`/api/posts?cursor=${cursor}`);
-      const data: PostsResponse = await res.json();
+    setError(null);
 
+    try {
+      const res = await fetch(`/api/posts?cursor=${currentCursor}`);
+      if (!res.ok)
+        throw new Error(`Erro ao carregar posts (HTTP ${res.status})`);
+
+      const data: PostsResponse = await res.json();
       setPosts((prev) => [...prev, ...data.posts]);
       setCursor(data.nextCursor);
-      setInitialLoaded(true);
     } catch (err) {
-      console.error("Failed to fetch posts:", err);
+      setError(
+        err instanceof Error ? err : new Error("Falha ao carregar posts"),
+      );
     } finally {
+      loadingRef.current = false;
       setLoading(false);
     }
-  }, [cursor, loading]);
+  }, []); // sem dependências — cursor é passado como argumento
+
+  // fetch inicial
+  useEffect(() => {
+    fetchMore(0);
+  }, []);
+
+  const retry = useCallback(() => {
+    setPosts([]);
+    setCursor(0);
+    setError(null);
+    fetchMore(0);
+  }, [fetchMore]);
 
   const sentinelRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -36,7 +53,11 @@ export function useInfiniteScroll() {
       observerRef.current = new IntersectionObserver(
         (entries) => {
           if (entries[0].isIntersecting) {
-            fetchMore();
+            // lê o cursor do estado atual via setter funcional para evitar stale closure
+            setCursor((current) => {
+              fetchMore(current);
+              return current;
+            });
           }
         },
         { rootMargin: "200px" },
@@ -49,5 +70,6 @@ export function useInfiniteScroll() {
 
   const hasMore = cursor !== null;
 
-  return { posts, loading, hasMore, initialLoaded, sentinelRef, fetchMore };
+  return { posts, loading, hasMore, sentinelRef, error, retry };
+  //                                                         ^ fetchMore removido da interface pública
 }
